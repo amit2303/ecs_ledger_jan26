@@ -11,10 +11,8 @@ import { SwipeableRow, SwipeAction } from '@/components/SwipeableRow'
 import { swapListItems, useReorderPersistence } from '@/hooks/useReorder'
 import {
   ReorderToggleButton,
-  ReorderRowActions,
   ReorderGrip,
-  ReorderableWrapper,
-  useDragReorder,
+  ReorderableList,
 } from '@/components/ReorderControls'
 
 interface DashboardStats {
@@ -241,8 +239,6 @@ export default function Home() {
     persistCompanyOrder(reorderedSubset.map((c) => c.id))
   }
 
-  const companyDrag = useDragReorder(handleMoveCompanies)
-
   return (
     <div className="flex flex-col h-full relative overflow-hidden" style={{ backgroundColor: '#F2F2F7' }} suppressHydrationWarning>
       {/* Main scroll container — 4 cards scroll away, search bar sticks to top */}
@@ -346,31 +342,21 @@ export default function Home() {
         <div className="px-4 pt-1.5">
           {filteredCompanies.length > 0 ? (
             <div className="flex flex-col gap-1.5">
-              {filteredCompanies.map((company, idx) => (
-                <ReorderableWrapper
-                  key={company.id}
-                  isReordering={isReordering && !search.trim()}
-                  index={idx}
-                  dragIndex={companyDrag.dragIndex}
-                  dragOverIndex={companyDrag.dragOverIndex}
-                  onDragStart={companyDrag.handleDragStart}
-                  onDragOver={companyDrag.handleDragOver}
-                  onDrop={companyDrag.handleDrop}
-                  onDragEnd={companyDrag.handleDragEnd}
-                >
+              <ReorderableList
+                items={filteredCompanies}
+                isReordering={isReordering && !search.trim()}
+                onMove={handleMoveCompanies}
+                className="flex flex-col gap-1.5"
+                renderItem={(company) => (
                   <CompanyItem
                     company={company}
                     isReordering={isReordering && !search.trim()}
-                    isFirst={idx === 0}
-                    isLast={idx === filteredCompanies.length - 1}
-                    onMoveUp={() => handleMoveCompanies(idx, idx - 1)}
-                    onMoveDown={() => handleMoveCompanies(idx, idx + 1)}
                     onHoldToggle={() => handleToggleHoldCompany(company)}
                     onEdit={() => handleEditCompany(company)}
                     onDelete={() => handleDeleteCompany(company)}
                   />
-                </ReorderableWrapper>
-              ))}
+                )}
+              />
 
               {/* Add Company at bottom of list */}
               <Link
@@ -513,20 +499,12 @@ export default function Home() {
 function CompanyItem({
   company,
   isReordering,
-  isFirst,
-  isLast,
-  onMoveUp,
-  onMoveDown,
   onHoldToggle,
   onEdit,
   onDelete,
 }: {
   company: CompanySummary
   isReordering: boolean
-  isFirst: boolean
-  isLast: boolean
-  onMoveUp: () => void
-  onMoveDown: () => void
   onHoldToggle: () => void
   onEdit: () => void
   onDelete: () => void
@@ -612,22 +590,13 @@ function CompanyItem({
           )}
         </div>
 
-        {/* Right: Reorder buttons or Due Amount + Chevron */}
-        {isReordering ? (
-          <ReorderRowActions
-            isFirst={isFirst}
-            isLast={isLast}
-            onMoveUp={onMoveUp}
-            onMoveDown={onMoveDown}
-          />
-        ) : (
-          <div className="flex items-center gap-2 shrink-0">
-            <span className={`text-[15.5px] font-semibold tabular-nums ${company.isOnHold ? 'text-ios-gray line-through' : (company.amountDue || 0) > 0 ? 'text-ios-red' : (company.amountDue || 0) < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
-              {(company.amountDue || 0) < 0 ? `- ₹${Math.abs(company.amountDue || 0).toLocaleString('en-IN')}` : `₹${(company.amountDue || 0).toLocaleString('en-IN')}`}
-            </span>
-            <ChevronRight className="w-4 h-4 text-ios-gray3" />
-          </div>
-        )}
+        {/* Right: Due Amount + Chevron (always visible!) */}
+        <div className="flex items-center gap-2 shrink-0">
+          <span className={`text-[15.5px] font-semibold tabular-nums ${company.isOnHold ? 'text-ios-gray line-through' : (company.amountDue || 0) > 0 ? 'text-ios-red' : (company.amountDue || 0) < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
+            {(company.amountDue || 0) < 0 ? `- ₹${Math.abs(company.amountDue || 0).toLocaleString('en-IN')}` : `₹${(company.amountDue || 0).toLocaleString('en-IN')}`}
+          </span>
+          <ChevronRight className="w-4 h-4 text-ios-gray3" />
+        </div>
       </div>
     </SwipeableRow>
   )

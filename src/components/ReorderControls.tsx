@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useState } from 'react'
-import { ArrowUpDown, ArrowUp, ArrowDown, Check, GripVertical } from 'lucide-react'
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
+import { ArrowUpDown, Check, GripVertical } from 'lucide-react'
 
 interface ReorderToggleButtonProps {
   isReordering: boolean
@@ -41,147 +41,263 @@ export function ReorderToggleButton({
   )
 }
 
-interface ReorderRowActionsProps {
-  isFirst: boolean
-  isLast: boolean
-  onMoveUp: () => void
-  onMoveDown: () => void
-}
-
-export function ReorderRowActions({
-  isFirst,
-  isLast,
-  onMoveUp,
-  onMoveDown,
-}: ReorderRowActionsProps) {
-  return (
-    <div
-      className="flex items-center gap-1 shrink-0"
-      onClick={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.stopPropagation()}
-    >
-      <button
-        type="button"
-        disabled={isFirst}
-        onClick={(e) => {
-          e.stopPropagation()
-          onMoveUp()
-        }}
-        className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-ios-blue active:scale-90 transition-all disabled:opacity-30 disabled:pointer-events-none"
-        title="Move Up"
-        aria-label="Move Up"
-      >
-        <ArrowUp className="w-4 h-4" strokeWidth={2.2} />
-      </button>
-      <button
-        type="button"
-        disabled={isLast}
-        onClick={(e) => {
-          e.stopPropagation()
-          onMoveDown()
-        }}
-        className="w-8 h-8 rounded-lg flex items-center justify-center bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-ios-blue active:scale-90 transition-all disabled:opacity-30 disabled:pointer-events-none"
-        title="Move Down"
-        aria-label="Move Down"
-      >
-        <ArrowDown className="w-4 h-4" strokeWidth={2.2} />
-      </button>
-    </div>
-  )
-}
-
 export function ReorderGrip() {
   return (
     <div
-      className="shrink-0 text-ios-gray3 pr-2 cursor-grab active:cursor-grabbing flex items-center"
-      title="Drag to reorder"
+      className="shrink-0 text-ios-blue/70 pr-2 flex items-center select-none pointer-events-none"
+      aria-hidden="true"
     >
       <GripVertical className="w-4 h-4" />
     </div>
   )
 }
 
-interface ReorderableWrapperProps {
-  isReordering: boolean
-  index: number
-  dragIndex: number | null
-  dragOverIndex: number | null
-  onDragStart: (index: number) => void
-  onDragOver: (index: number) => void
-  onDrop: (index: number) => void
-  onDragEnd: () => void
-  children: React.ReactNode
+function findScrollParent(el: HTMLElement | null): HTMLElement | null {
+  let curr = el?.parentElement || null
+  while (curr) {
+    const style = window.getComputedStyle(curr)
+    if (/(auto|scroll)/.test(style.overflowY)) {
+      return curr
+    }
+    curr = curr.parentElement
+  }
+  return null
 }
 
-export function ReorderableWrapper({
+interface ReorderableListProps<T extends { id: number }> {
+  items: T[]
+  isReordering: boolean
+  onMove: (fromIndex: number, toIndex: number) => void
+  className?: string
+  renderItem: (item: T, index: number, isDragging: boolean) => React.ReactNode
+}
+
+export function ReorderableList<T extends { id: number }>({
+  items,
   isReordering,
-  index,
-  dragIndex,
-  dragOverIndex,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  onDragEnd,
-  children,
-}: ReorderableWrapperProps) {
-  const isDragged = dragIndex === index
-  const isOver = dragOverIndex === index && dragIndex !== null && dragIndex !== index
+  onMove,
+  className = 'flex flex-col gap-1.5',
+  renderItem,
+}: ReorderableListProps<T>) {
+  const listRef = useRef<HTMLDivElement>(null)
+  const itemRefs = useRef<Map<number, HTMLDivElement>>(new Map())
+
+  const [activeDragId, setActiveDragId] = useState<number | null>(null)
+
+  const itemsRef = useRef(items)
+  const onMoveRef = useRef(onMove)
+  useLayoutEffect(() => {
+    itemsRef.current = items
+    onMoveRef.current = onMove
+  }, [items, onMove])
+
+  const dragRef = useRef<{
+    id: number
+    startClientY: number
+    lastClientY: number
+    startOffsetTop: number
+    startScrollTop: number
+    height: number
+    scrollParent: HTMLElement | null
+    currentIndex: number
+  } | null>(null)
+
+  const applyTransformAndCheckSwap = useCallback(() => {
+    const drag = dragRef.current
+    const listEl = listRef.current
+    if (!drag || !listEl) return
+
+    const el = itemRefs.current.get(drag.id)
+    if (!el) return
+
+    const scrollDelta = drag.scrollParent
+      ? drag.scrollParent.scrollTop - drag.startScrollTop
+      : 0
+    const deltaY = drag.lastClientY - drag.startClientY + scrollDelta
+    const visualOffsetTop = drag.startOffsetTop + deltaY
+    const ty = visualOffsetTop - el.offsetTop
+
+    el.style.transform = `translate3d(0, ${ty}px, 0) scale(1.015)`
+
+    // Compute current visual top & bottom in viewport coordinates for neighbor hit-testing
+    const elRect = el.getBoundingClientRect()
+    const visualCenterTop = elRect.top
+    const visualCenterBottom = elRect.bottom
+
+    const currentItems = itemsRef.current
+    const idx = drag.currentIndex
+
+    // Check swap downward
+    if (idx < currentItems.length - 1) {
+      const nextItem = currentItems[idx + 1]
+      const nextEl = itemRefs.current.get(nextItem.id)
+      if (nextEl) {
+        const nextRect = nextEl.getBoundingClientRect()
+        if (visualCenterBottom > nextRect.top + nextRect.height * 0.5) {
+          drag.currentIndex = idx + 1
+          onMoveRef.current(idx, idx + 1)
+          return
+        }
+      }
+    }
+
+    // Check swap upward
+    if (idx > 0) {
+      const prevItem = currentItems[idx - 1]
+      const prevEl = itemRefs.current.get(prevItem.id)
+      if (prevEl) {
+        const prevRect = prevEl.getBoundingClientRect()
+        if (visualCenterTop < prevRect.top + prevRect.height * 0.5) {
+          drag.currentIndex = idx - 1
+          onMoveRef.current(idx, idx - 1)
+          return
+        }
+      }
+    }
+  }, [])
+
+  // Keep dragged card locked to pointer immediately after React swaps DOM order
+  useLayoutEffect(() => {
+    if (activeDragId === null) return
+    const drag = dragRef.current
+    if (!drag) return
+    const el = itemRefs.current.get(drag.id)
+    if (!el) return
+
+    const scrollDelta = drag.scrollParent
+      ? drag.scrollParent.scrollTop - drag.startScrollTop
+      : 0
+    const deltaY = drag.lastClientY - drag.startClientY + scrollDelta
+    const ty = drag.startOffsetTop + deltaY - el.offsetTop
+    el.style.transform = `translate3d(0, ${ty}px, 0) scale(1.015)`
+  }, [items, activeDragId])
+
+  useEffect(() => {
+    if (activeDragId === null) return
+
+    let rafId: number | null = null
+
+    const autoScrollTick = () => {
+      const drag = dragRef.current
+      if (!drag) return
+
+      if (drag.scrollParent) {
+        const rect = drag.scrollParent.getBoundingClientRect()
+        const topEdge = Math.max(rect.top, 0) + 64
+        const bottomEdge = Math.min(rect.bottom, window.innerHeight) - 96
+
+        let scrollStep = 0
+        if (drag.lastClientY < topEdge) {
+          const ratio = Math.min(1, (topEdge - drag.lastClientY) / 64)
+          scrollStep = -Math.ceil(4 + ratio * 10)
+        } else if (drag.lastClientY > bottomEdge) {
+          const ratio = Math.min(1, (drag.lastClientY - bottomEdge) / 64)
+          scrollStep = Math.ceil(4 + ratio * 10)
+        }
+
+        if (scrollStep !== 0) {
+          drag.scrollParent.scrollTop += scrollStep
+          applyTransformAndCheckSwap()
+        }
+      }
+
+      rafId = requestAnimationFrame(autoScrollTick)
+    }
+
+    rafId = requestAnimationFrame(autoScrollTick)
+
+    const onPointerMove = (e: PointerEvent) => {
+      const drag = dragRef.current
+      if (!drag) return
+      drag.lastClientY = e.clientY
+      applyTransformAndCheckSwap()
+    }
+
+    const endDrag = () => {
+      const drag = dragRef.current
+      if (drag) {
+        const el = itemRefs.current.get(drag.id)
+        if (el) {
+          el.style.transform = ''
+        }
+      }
+      dragRef.current = null
+      setActiveDragId(null)
+    }
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    window.addEventListener('pointerup', endDrag)
+    window.addEventListener('pointercancel', endDrag)
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', endDrag)
+      window.removeEventListener('pointercancel', endDrag)
+    }
+  }, [activeDragId, applyTransformAndCheckSwap])
+
+  const handlePointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    item: T,
+    index: number
+  ) => {
+    if (!isReordering) return
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+
+    const el = itemRefs.current.get(item.id)
+    if (!el) return
+
+    e.preventDefault()
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate(15)
+    }
+
+    const scrollParent = findScrollParent(listRef.current)
+    dragRef.current = {
+      id: item.id,
+      startClientY: e.clientY,
+      lastClientY: e.clientY,
+      startOffsetTop: el.offsetTop,
+      startScrollTop: scrollParent ? scrollParent.scrollTop : 0,
+      height: el.getBoundingClientRect().height,
+      scrollParent,
+      currentIndex: index,
+    }
+
+    setActiveDragId(item.id)
+  }
 
   return (
-    <div
-      draggable={isReordering}
-      onDragStart={(e) => {
-        if (!isReordering) return
-        e.dataTransfer.effectAllowed = 'move'
-        onDragStart(index)
-      }}
-      onDragOver={(e) => {
-        if (!isReordering) return
-        e.preventDefault()
-        e.dataTransfer.dropEffect = 'move'
-        onDragOver(index)
-      }}
-      onDrop={(e) => {
-        if (!isReordering) return
-        e.preventDefault()
-        onDrop(index)
-      }}
-      onDragEnd={onDragEnd}
-      className={`transition-all rounded-xl ${
-        isDragged ? 'opacity-50 scale-[0.98]' : ''
-      } ${isOver ? 'ring-2 ring-ios-blue' : ''}`}
-    >
-      {children}
+    <div ref={listRef} className={className}>
+      {items.map((item, idx) => {
+        const isDragging = activeDragId === item.id
+        return (
+          <div
+            key={item.id}
+            ref={(node) => {
+              if (node) {
+                itemRefs.current.set(item.id, node)
+              } else {
+                itemRefs.current.delete(item.id)
+              }
+            }}
+            onPointerDown={(e) => handlePointerDown(e, item, idx)}
+            className={`rounded-xl select-none ${
+              isReordering
+                ? isDragging
+                  ? 'relative z-40 shadow-[0_10px_28px_rgba(0,0,0,0.16)] ring-2 ring-ios-blue/60 cursor-grabbing'
+                  : 'cursor-grab transition-transform duration-150'
+                : ''
+            }`}
+            style={{
+              touchAction: isReordering ? 'none' : 'auto',
+            }}
+          >
+            {renderItem(item, idx, isDragging)}
+          </div>
+        )
+      })}
     </div>
   )
-}
-
-export function useDragReorder(onReorder: (fromIndex: number, toIndex: number) => void) {
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
-
-  const handleDragStart = (index: number) => setDragIndex(index)
-  const handleDragOver = (index: number) => {
-    if (dragOverIndex !== index) setDragOverIndex(index)
-  }
-  const handleDrop = (toIndex: number) => {
-    if (dragIndex !== null && dragIndex !== toIndex) {
-      onReorder(dragIndex, toIndex)
-    }
-    setDragIndex(null)
-    setDragOverIndex(null)
-  }
-  const handleDragEnd = () => {
-    setDragIndex(null)
-    setDragOverIndex(null)
-  }
-
-  return {
-    dragIndex,
-    dragOverIndex,
-    handleDragStart,
-    handleDragOver,
-    handleDrop,
-    handleDragEnd,
-  }
 }

@@ -10,10 +10,8 @@ import { SwipeableRow, SwipeAction } from '@/components/SwipeableRow'
 import { swapListItems, useReorderPersistence } from '@/hooks/useReorder'
 import {
     ReorderToggleButton,
-    ReorderRowActions,
     ReorderGrip,
-    ReorderableWrapper,
-    useDragReorder,
+    ReorderableList,
 } from '@/components/ReorderControls'
 
 
@@ -85,8 +83,6 @@ export default function CompanyDetail({ params }: { params: Promise<{ id: string
         setCompany({ ...company, packages: updated })
         persistPackageOrder(updated.map((p) => p.id))
     }
-
-    const pkgDrag = useDragReorder(handleMovePackages)
 
     useEffect(() => {
         fetchData()
@@ -402,33 +398,21 @@ export default function CompanyDetail({ params }: { params: Promise<{ id: string
                     {company.packages.length === 0 ? (
                         <div className="ios-card p-6 text-center text-ios-gray text-[14px] rounded-xl">No packages added.</div>
                     ) : (
-                        <div className="flex flex-col gap-1.5">
-                            {company.packages.map((pkg: any, idx: number) => (
-                                <ReorderableWrapper
-                                    key={pkg.id}
+                        <ReorderableList
+                            items={company.packages}
+                            isReordering={isReorderingPackages}
+                            onMove={handleMovePackages}
+                            className="flex flex-col gap-1.5"
+                            renderItem={(pkg: any) => (
+                                <PackageItem
+                                    pkg={pkg}
+                                    companyId={company.id}
                                     isReordering={isReorderingPackages}
-                                    index={idx}
-                                    dragIndex={pkgDrag.dragIndex}
-                                    dragOverIndex={pkgDrag.dragOverIndex}
-                                    onDragStart={pkgDrag.handleDragStart}
-                                    onDragOver={pkgDrag.handleDragOver}
-                                    onDrop={pkgDrag.handleDrop}
-                                    onDragEnd={pkgDrag.handleDragEnd}
-                                >
-                                    <PackageItem
-                                        pkg={pkg}
-                                        companyId={company.id}
-                                        isReordering={isReorderingPackages}
-                                        isFirst={idx === 0}
-                                        isLast={idx === company.packages.length - 1}
-                                        onMoveUp={() => handleMovePackages(idx, idx - 1)}
-                                        onMoveDown={() => handleMovePackages(idx, idx + 1)}
-                                        onEdit={() => handleEditPackage(pkg)}
-                                        onDelete={() => handleDeletePackage(pkg)}
-                                    />
-                                </ReorderableWrapper>
-                            ))}
-                        </div>
+                                    onEdit={() => handleEditPackage(pkg)}
+                                    onDelete={() => handleDeletePackage(pkg)}
+                                />
+                            )}
+                        />
                     )}
                 </div>
             </div>
@@ -582,20 +566,12 @@ function PackageItem({
     pkg,
     companyId,
     isReordering,
-    isFirst,
-    isLast,
-    onMoveUp,
-    onMoveDown,
     onEdit,
     onDelete,
 }: {
     pkg: any
     companyId: number
     isReordering: boolean
-    isFirst: boolean
-    isLast: boolean
-    onMoveUp: () => void
-    onMoveDown: () => void
     onEdit: () => void
     onDelete: () => void
 }) {
@@ -643,24 +619,15 @@ function PackageItem({
                     <h3 className="text-[15.5px] font-semibold text-gray-900 leading-tight truncate">{pkg.description}</h3>
                     <p className="text-[12px] text-ios-gray mt-0.5 leading-tight">{new Date(pkg.date).toLocaleDateString()}</p>
                 </div>
-                {isReordering ? (
-                    <ReorderRowActions
-                        isFirst={isFirst}
-                        isLast={isLast}
-                        onMoveUp={onMoveUp}
-                        onMoveDown={onMoveDown}
-                    />
-                ) : (
-                    <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right">
-                            <span className="text-[11.5px] text-ios-gray block leading-tight">₹{pkgAmount.toLocaleString('en-IN')}</span>
-                            <span className={`text-[15.5px] font-semibold tabular-nums block leading-tight ${pkgBalance > 0 ? 'text-ios-red' : pkgBalance < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
-                                {pkgBalance < 0 ? `- ₹${Math.abs(pkgBalance).toLocaleString('en-IN')}` : `₹${pkgBalance.toLocaleString('en-IN')}`}
-                            </span>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-ios-gray3" />
+                <div className="flex items-center gap-2 shrink-0">
+                    <div className="text-right">
+                        <span className="text-[11.5px] text-ios-gray block leading-tight">₹{pkgAmount.toLocaleString('en-IN')}</span>
+                        <span className={`text-[15.5px] font-semibold tabular-nums block leading-tight ${pkgBalance > 0 ? 'text-ios-red' : pkgBalance < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
+                            {pkgBalance < 0 ? `- ₹${Math.abs(pkgBalance).toLocaleString('en-IN')}` : `₹${pkgBalance.toLocaleString('en-IN')}`}
+                        </span>
                     </div>
-                )}
+                    <ChevronRight className="w-4 h-4 text-ios-gray3" />
+                </div>
             </div>
         </SwipeableRow>
     )

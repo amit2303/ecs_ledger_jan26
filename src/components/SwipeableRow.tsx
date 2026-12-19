@@ -301,7 +301,7 @@ export function SwipeableRow({
             ref={containerRef}
             className={`relative overflow-hidden rounded-xl select-none ${className}`}
             style={{
-                touchAction: 'pan-y',
+                touchAction: disabled ? 'none' : 'pan-y',
                 backgroundColor: '#FFFFFF',
                 ...style,
             }}
@@ -382,7 +382,7 @@ export function SwipeableRow({
                         ? 'none'
                         : 'transform 0.32s cubic-bezier(0.16, 1, 0.3, 1)',
                     willChange: 'transform',
-                    touchAction: 'pan-y',
+                    touchAction: disabled ? 'none' : 'pan-y',
                     boxShadow: edgeShadow,
                 }}
             >

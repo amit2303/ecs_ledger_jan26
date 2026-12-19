@@ -11,10 +11,8 @@ import { ProtectedSection } from '@/components/ProtectedSection'
 import { swapListItems, useReorderPersistence } from '@/hooks/useReorder'
 import {
     ReorderToggleButton,
-    ReorderRowActions,
     ReorderGrip,
-    ReorderableWrapper,
-    useDragReorder,
+    ReorderableList,
 } from '@/components/ReorderControls'
 
 interface SalaryEntry {
@@ -112,9 +110,6 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
         setEmployee({ ...employee, salaryPayments: updated })
         persistPaymentOrder(updated.map((p) => p.id))
     }
-
-    const salaryDrag = useDragReorder(handleMoveSalaryEntries)
-    const paymentDrag = useDragReorder(handleMovePayments)
 
     useEffect(() => {
         fetchData()
@@ -579,33 +574,21 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
                                         </div>
                                         <span>AMOUNT</span>
                                     </div>
-                                    <div className="flex flex-col gap-2">
-                                        {employee.salaryEntries.map((entry, idx) => (
-                                            <ReorderableWrapper
-                                                key={entry.id}
+                                    <ReorderableList
+                                        items={employee.salaryEntries}
+                                        isReordering={isReorderingSalary}
+                                        onMove={handleMoveSalaryEntries}
+                                        className="flex flex-col gap-2"
+                                        renderItem={(entry) => (
+                                            <SalaryEntryItem
+                                                entry={entry}
+                                                formatMonth={formatMonth}
                                                 isReordering={isReorderingSalary}
-                                                index={idx}
-                                                dragIndex={salaryDrag.dragIndex}
-                                                dragOverIndex={salaryDrag.dragOverIndex}
-                                                onDragStart={salaryDrag.handleDragStart}
-                                                onDragOver={salaryDrag.handleDragOver}
-                                                onDrop={salaryDrag.handleDrop}
-                                                onDragEnd={salaryDrag.handleDragEnd}
-                                            >
-                                                <SalaryEntryItem
-                                                    entry={entry}
-                                                    formatMonth={formatMonth}
-                                                    isReordering={isReorderingSalary}
-                                                    isFirst={idx === 0}
-                                                    isLast={idx === employee.salaryEntries.length - 1}
-                                                    onMoveUp={() => handleMoveSalaryEntries(idx, idx - 1)}
-                                                    onMoveDown={() => handleMoveSalaryEntries(idx, idx + 1)}
-                                                    onDeductLeaves={() => openLeaveModalForEntry(entry)}
-                                                    onDelete={() => handleDeleteSalaryEntry(entry.id)}
-                                                />
-                                            </ReorderableWrapper>
-                                        ))}
-                                    </div>
+                                                onDeductLeaves={() => openLeaveModalForEntry(entry)}
+                                                onDelete={() => handleDeleteSalaryEntry(entry.id)}
+                                            />
+                                        )}
+                                    />
                                 </div>
                             )}
                         </div>
@@ -680,31 +663,19 @@ export default function EmployeeDetailPage({ params }: { params: Promise<{ id: s
                                         </div>
                                         <span>AMOUNT</span>
                                     </div>
-                                    <div className="flex flex-col gap-2">
-                                        {employee.salaryPayments.map((payment, idx) => (
-                                            <ReorderableWrapper
-                                                key={payment.id}
+                                    <ReorderableList
+                                        items={employee.salaryPayments}
+                                        isReordering={isReorderingPayments}
+                                        onMove={handleMovePayments}
+                                        className="flex flex-col gap-2"
+                                        renderItem={(payment) => (
+                                            <PaymentItem
+                                                payment={payment}
                                                 isReordering={isReorderingPayments}
-                                                index={idx}
-                                                dragIndex={paymentDrag.dragIndex}
-                                                dragOverIndex={paymentDrag.dragOverIndex}
-                                                onDragStart={paymentDrag.handleDragStart}
-                                                onDragOver={paymentDrag.handleDragOver}
-                                                onDrop={paymentDrag.handleDrop}
-                                                onDragEnd={paymentDrag.handleDragEnd}
-                                            >
-                                                <PaymentItem
-                                                    payment={payment}
-                                                    isReordering={isReorderingPayments}
-                                                    isFirst={idx === 0}
-                                                    isLast={idx === employee.salaryPayments.length - 1}
-                                                    onMoveUp={() => handleMovePayments(idx, idx - 1)}
-                                                    onMoveDown={() => handleMovePayments(idx, idx + 1)}
-                                                    onDelete={() => handleDeletePayment(payment.id)}
-                                                />
-                                            </ReorderableWrapper>
-                                        ))}
-                                    </div>
+                                                onDelete={() => handleDeletePayment(payment.id)}
+                                            />
+                                        )}
+                                    />
                                 </div>
                             )}
                         </div>
@@ -835,20 +806,12 @@ function SalaryEntryItem({
     entry,
     formatMonth,
     isReordering,
-    isFirst,
-    isLast,
-    onMoveUp,
-    onMoveDown,
     onDeductLeaves,
     onDelete,
 }: {
     entry: SalaryEntry
     formatMonth: (m: string) => string
     isReordering: boolean
-    isFirst: boolean
-    isLast: boolean
-    onMoveUp: () => void
-    onMoveDown: () => void
     onDeductLeaves: () => void
     onDelete: () => void
 }) {
@@ -899,25 +862,17 @@ function SalaryEntryItem({
                             <p className="text-[13px] text-ios-gray mt-0.5 truncate">{entry.description}</p>
                         )}
                     </div>
-                    {isReordering ? (
-                        <ReorderRowActions
-                            isFirst={isFirst}
-                            isLast={isLast}
-                            onMoveUp={onMoveUp}
-                            onMoveDown={onMoveDown}
-                        />
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={onDeductLeaves}
-                            className="p-1 -mr-1 rounded-lg active:bg-gray-100 transition-colors flex items-center cursor-pointer group"
-                            title="Tap or swipe right to deduct leaves"
-                        >
-                            <span className="text-[17px] font-semibold text-gray-900 tabular-nums shrink-0 group-hover:text-ios-blue transition-colors">
-                                ₹{entry.amount.toLocaleString('en-IN')}
-                            </span>
-                        </button>
-                    )}
+                    <button
+                        type="button"
+                        disabled={isReordering}
+                        onClick={isReordering ? undefined : onDeductLeaves}
+                        className="p-1 -mr-1 rounded-lg active:bg-gray-100 transition-colors flex items-center cursor-pointer group disabled:cursor-grab"
+                        title="Tap or swipe right to deduct leaves"
+                    >
+                        <span className="text-[17px] font-semibold text-gray-900 tabular-nums shrink-0 group-hover:text-ios-blue transition-colors">
+                            ₹{entry.amount.toLocaleString('en-IN')}
+                        </span>
+                    </button>
                 </div>
             </div>
         </SwipeableRow>
@@ -927,18 +882,10 @@ function SalaryEntryItem({
 function PaymentItem({
     payment,
     isReordering,
-    isFirst,
-    isLast,
-    onMoveUp,
-    onMoveDown,
     onDelete,
 }: {
     payment: SalaryPayment
     isReordering: boolean
-    isFirst: boolean
-    isLast: boolean
-    onMoveUp: () => void
-    onMoveDown: () => void
     onDelete: () => void
 }) {
     // Left slide (reveals right actions): Delete
@@ -980,18 +927,9 @@ function PaymentItem({
                             })}
                         </p>
                     </div>
-                    {isReordering ? (
-                        <ReorderRowActions
-                            isFirst={isFirst}
-                            isLast={isLast}
-                            onMoveUp={onMoveUp}
-                            onMoveDown={onMoveDown}
-                        />
-                    ) : (
-                        <span className="text-[17px] font-semibold text-ios-green tabular-nums shrink-0">
-                            ₹{payment.amount.toLocaleString('en-IN')}
-                        </span>
-                    )}
+                    <span className="text-[17px] font-semibold text-ios-green tabular-nums shrink-0">
+                        ₹{payment.amount.toLocaleString('en-IN')}
+                    </span>
                 </div>
             </div>
         </SwipeableRow>
