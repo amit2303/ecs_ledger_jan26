@@ -1,6 +1,7 @@
 
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getNextSortOrder } from '@/lib/reorder'
 
 export async function POST(request: Request, props: { params: Promise<{ packageId: string }> }) {
     try {
@@ -15,13 +16,16 @@ export async function POST(request: Request, props: { params: Promise<{ packageI
             return NextResponse.json({ error: 'Valid amount is required' }, { status: 400 })
         }
 
+        const sortOrder = await getNextSortOrder('charge', { packageId }, 'end')
+
         const charge = await prisma.charge.create({
             data: {
                 packageId,
                 description: description || 'Charge',
                 amount: Number(amount),
                 date: date ? new Date(date) : new Date(),
-                hasUpdates: true
+                hasUpdates: true,
+                sortOrder
             }
         })
 
@@ -60,7 +64,7 @@ export async function GET(request: Request, props: { params: Promise<{ packageId
 
         const charges = await prisma.charge.findMany({
             where: { packageId },
-            orderBy: [{ date: 'asc' }, { id: 'asc' }]
+            orderBy: [{ sortOrder: 'asc' }, { date: 'asc' }, { id: 'asc' }]
         })
 
         return NextResponse.json(charges)

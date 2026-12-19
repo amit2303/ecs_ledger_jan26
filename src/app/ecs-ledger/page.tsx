@@ -8,6 +8,14 @@ import { useRouter } from 'next/navigation'
 import { ActionSheet } from '@/components/ActionSheet'
 import { exportToExcel } from '@/utils/exportToExcel'
 import { SwipeableRow, SwipeAction } from '@/components/SwipeableRow'
+import { swapListItems, useReorderPersistence } from '@/hooks/useReorder'
+import {
+  ReorderToggleButton,
+  ReorderRowActions,
+  ReorderGrip,
+  ReorderableWrapper,
+  useDragReorder,
+} from '@/components/ReorderControls'
 
 interface DashboardStats {
   totalClients: number
@@ -48,6 +56,10 @@ export default function Home() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [editForm, setEditForm] = useState<Partial<CompanySummary>>({})
   const [saving, setSaving] = useState(false)
+
+  // Reorder Companies State
+  const [isReordering, setIsReordering] = useState(false)
+  const { schedulePersist: persistCompanyOrder, flush: flushCompanyOrder } = useReorderPersistence('company')
 
   // Fetch logic ...
   const fetchCompanies = () => {
@@ -220,6 +232,17 @@ export default function Home() {
     return c.type === filter
   })
 
+  const handleMoveCompanies = (fromIndex: number, toIndex: number) => {
+    if (search.trim()) return
+    const reorderedSubset = swapListItems(filteredCompanies, fromIndex, toIndex)
+    if (reorderedSubset === filteredCompanies) return
+    const otherTypeCompanies = companies.filter((c) => c.type !== filter)
+    setCompanies([...reorderedSubset, ...otherTypeCompanies])
+    persistCompanyOrder(reorderedSubset.map((c) => c.id))
+  }
+
+  const companyDrag = useDragReorder(handleMoveCompanies)
+
   return (
     <div className="flex flex-col h-full relative overflow-hidden" style={{ backgroundColor: '#F2F2F7' }} suppressHydrationWarning>
       {/* Main scroll container — 4 cards scroll away, search bar sticks to top */}
@@ -302,7 +325,19 @@ export default function Home() {
 
           {/* List Header */}
           <div className="flex justify-between items-center px-3.5 pt-0.5 text-[11px] font-semibold text-ios-gray uppercase tracking-wider select-none">
-            <span>COMPANY</span>
+            <div className="flex items-center gap-2">
+              <span>COMPANY</span>
+              {!search.trim() && (
+                <ReorderToggleButton
+                  isReordering={isReordering}
+                  itemCount={filteredCompanies.length}
+                  onToggle={async () => {
+                    if (isReordering) await flushCompanyOrder()
+                    setIsReordering(!isReordering)
+                  }}
+                />
+              )}
+            </div>
             <span className="pr-5">DUE</span>
           </div>
         </div>
@@ -311,14 +346,30 @@ export default function Home() {
         <div className="px-4 pt-1.5">
           {filteredCompanies.length > 0 ? (
             <div className="flex flex-col gap-1.5">
-              {filteredCompanies.map((company) => (
-                <CompanyItem
+              {filteredCompanies.map((company, idx) => (
+                <ReorderableWrapper
                   key={company.id}
-                  company={company}
-                  onHoldToggle={() => handleToggleHoldCompany(company)}
-                  onEdit={() => handleEditCompany(company)}
-                  onDelete={() => handleDeleteCompany(company)}
-                />
+                  isReordering={isReordering && !search.trim()}
+                  index={idx}
+                  dragIndex={companyDrag.dragIndex}
+                  dragOverIndex={companyDrag.dragOverIndex}
+                  onDragStart={companyDrag.handleDragStart}
+                  onDragOver={companyDrag.handleDragOver}
+                  onDrop={companyDrag.handleDrop}
+                  onDragEnd={companyDrag.handleDragEnd}
+                >
+                  <CompanyItem
+                    company={company}
+                    isReordering={isReordering && !search.trim()}
+                    isFirst={idx === 0}
+                    isLast={idx === filteredCompanies.length - 1}
+                    onMoveUp={() => handleMoveCompanies(idx, idx - 1)}
+                    onMoveDown={() => handleMoveCompanies(idx, idx + 1)}
+                    onHoldToggle={() => handleToggleHoldCompany(company)}
+                    onEdit={() => handleEditCompany(company)}
+                    onDelete={() => handleDeleteCompany(company)}
+                  />
+                </ReorderableWrapper>
               ))}
 
               {/* Add Company at bottom of list */}
@@ -461,11 +512,21 @@ export default function Home() {
 // Company card item — compact rounded card with iPhone-style swipe actions
 function CompanyItem({
   company,
+  isReordering,
+  isFirst,
+  isLast,
+  onMoveUp,
+  onMoveDown,
   onHoldToggle,
   onEdit,
   onDelete,
 }: {
   company: CompanySummary
+  isReordering: boolean
+  isFirst: boolean
+  isLast: boolean
+  onMoveUp: () => void
+  onMoveDown: () => void
   onHoldToggle: () => void
   onEdit: () => void
   onDelete: () => void
@@ -515,7 +576,8 @@ function CompanyItem({
       id={`company-${company.id}`}
       leftActions={leftActions}
       rightActions={rightActions}
-      onClick={() => router.push(`/companies/${company.id}`)}
+      disabled={isReordering}
+      onClick={isReordering ? undefined : () => router.push(`/companies/${company.id}`)}
       className={company.isOnHold ? 'opacity-55' : ''}
       style={{
         boxShadow: isClient
@@ -523,7 +585,8 @@ function CompanyItem({
           : '0 1px 3px rgba(0,0,0,0.04), 0 0 0 1px rgba(224, 83, 83, 0.22)',
       }}
     >
-      <div className="flex items-center justify-between px-3.5 py-2.5 select-none cursor-pointer">
+      <div className={`flex items-center justify-between px-3.5 py-2.5 select-none ${isReordering ? '' : 'cursor-pointer'}`}>
+        {isReordering && <ReorderGrip />}
         <div className="flex-1 min-w-0 pr-2.5">
           {/* Top line: S.No + Company Name */}
           <div className="flex items-center min-w-0">
@@ -549,13 +612,22 @@ function CompanyItem({
           )}
         </div>
 
-        {/* Right: Due Amount + Chevron */}
-        <div className="flex items-center gap-2 shrink-0">
-          <span className={`text-[15.5px] font-semibold tabular-nums ${company.isOnHold ? 'text-ios-gray line-through' : (company.amountDue || 0) > 0 ? 'text-ios-red' : (company.amountDue || 0) < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
-            {(company.amountDue || 0) < 0 ? `- ₹${Math.abs(company.amountDue || 0).toLocaleString('en-IN')}` : `₹${(company.amountDue || 0).toLocaleString('en-IN')}`}
-          </span>
-          <ChevronRight className="w-4 h-4 text-ios-gray3" />
-        </div>
+        {/* Right: Reorder buttons or Due Amount + Chevron */}
+        {isReordering ? (
+          <ReorderRowActions
+            isFirst={isFirst}
+            isLast={isLast}
+            onMoveUp={onMoveUp}
+            onMoveDown={onMoveDown}
+          />
+        ) : (
+          <div className="flex items-center gap-2 shrink-0">
+            <span className={`text-[15.5px] font-semibold tabular-nums ${company.isOnHold ? 'text-ios-gray line-through' : (company.amountDue || 0) > 0 ? 'text-ios-red' : (company.amountDue || 0) < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
+              {(company.amountDue || 0) < 0 ? `- ₹${Math.abs(company.amountDue || 0).toLocaleString('en-IN')}` : `₹${(company.amountDue || 0).toLocaleString('en-IN')}`}
+            </span>
+            <ChevronRight className="w-4 h-4 text-ios-gray3" />
+          </div>
+        )}
       </div>
     </SwipeableRow>
   )

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getNextSortOrder } from '@/lib/reorder'
 
 export async function POST(request: Request) {
     try {
@@ -11,12 +12,15 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'Valid companyId and date are required' }, { status: 400 })
         }
 
+        const sortOrder = await getNextSortOrder('package', { companyId: Number(companyId) }, 'start')
+
         const pkg = await prisma.package.create({
             data: {
                 companyId: Number(companyId),
                 date: new Date(date),
                 description: description || '',
-                hasUpdates: true
+                hasUpdates: true,
+                sortOrder
             },
         })
 

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { getNextSortOrder } from '@/lib/reorder'
 
 /**
  * Checks active monthly charges and generates any missing charges for the 1st of elapsed months up to current date.
@@ -59,6 +60,7 @@ export async function processDueMonthlyCharges(packageId?: number) {
                 })
 
                 if (!existing) {
+                    const sortOrder = await getNextSortOrder('charge', { packageId: mc.packageId }, 'end')
                     await prisma.charge.create({
                         data: {
                             packageId: mc.packageId,
@@ -66,7 +68,8 @@ export async function processDueMonthlyCharges(packageId?: number) {
                             description: mc.description,
                             amount: mc.amount,
                             date: chargeDate,
-                            hasUpdates: true
+                            hasUpdates: true,
+                            sortOrder
                         }
                     })
 

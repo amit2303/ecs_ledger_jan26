@@ -9,6 +9,14 @@ import { exportStatementToExcel } from '@/utils/exportToExcel'
 import { ActionSheet } from '@/components/ActionSheet'
 import imageCompression from 'browser-image-compression'
 import { QuickLookModal } from '@/components/QuickLookModal'
+import { swapListItems, useReorderPersistence } from '@/hooks/useReorder'
+import {
+    ReorderToggleButton,
+    ReorderRowActions,
+    ReorderGrip,
+    ReorderableWrapper,
+    useDragReorder,
+} from '@/components/ReorderControls'
 
 interface Transaction {
     id: number
@@ -16,6 +24,7 @@ interface Transaction {
     description: string
     amount: number
     hasUpdates?: boolean
+    sortOrder?: number
 }
 
 interface PackageDetail {
@@ -82,6 +91,42 @@ export default function PackagePage({ params }: { params: Promise<{ id: string, 
     const [monthlyChargeForm, setMonthlyChargeForm] = useState({ description: '', amount: '' })
     const [savingMonthlyCharge, setSavingMonthlyCharge] = useState(false)
     const monthlyChargeAmountRef = useRef<HTMLInputElement>(null)
+
+    // Reorder States
+    const [isReorderingCharges, setIsReorderingCharges] = useState(false)
+    const [isReorderingMonthly, setIsReorderingMonthly] = useState(false)
+    const [isReorderingPayments, setIsReorderingPayments] = useState(false)
+    const { schedulePersist: persistChargeOrder, flush: flushChargeOrder } = useReorderPersistence('charge')
+    const { schedulePersist: persistMonthlyOrder, flush: flushMonthlyOrder } = useReorderPersistence('monthlyCharge')
+    const { schedulePersist: persistPaymentOrder, flush: flushPaymentOrder } = useReorderPersistence('payment')
+
+    const handleMoveCharges = (fromIndex: number, toIndex: number) => {
+        if (!pkg) return
+        const updated = swapListItems(pkg.charges, fromIndex, toIndex)
+        if (updated === pkg.charges) return
+        setPkg({ ...pkg, charges: updated })
+        persistChargeOrder(updated.map((c) => c.id))
+    }
+
+    const handleMoveMonthly = (fromIndex: number, toIndex: number) => {
+        if (!pkg || !pkg.monthlyCharges) return
+        const updated = swapListItems(pkg.monthlyCharges, fromIndex, toIndex)
+        if (updated === pkg.monthlyCharges) return
+        setPkg({ ...pkg, monthlyCharges: updated })
+        persistMonthlyOrder(updated.map((m) => m.id))
+    }
+
+    const handleMovePayments = (fromIndex: number, toIndex: number) => {
+        if (!pkg) return
+        const updated = swapListItems(pkg.payments, fromIndex, toIndex)
+        if (updated === pkg.payments) return
+        setPkg({ ...pkg, payments: updated })
+        persistPaymentOrder(updated.map((p) => p.id))
+    }
+
+    const chargeDrag = useDragReorder(handleMoveCharges)
+    const monthlyDrag = useDragReorder(handleMoveMonthly)
+    const paymentDrag = useDragReorder(handleMovePayments)
 
     useEffect(() => {
         if (showAddMonthlyCharge) {
@@ -156,9 +201,11 @@ export default function PackagePage({ params }: { params: Promise<{ id: string, 
             const foundPkg = companyData.packages.find((p: any) => p.id === Number(packageId))
             if (!foundPkg) throw new Error('Package not found')
 
-            // Sort Charges: Oldest at the top, newest at the bottom
+            // Sort Charges: Custom sortOrder first, then oldest at the top, newest at the bottom
             if (foundPkg.charges) {
                 foundPkg.charges.sort((a: any, b: any) => {
+                    const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+                    if (orderDiff !== 0) return orderDiff
                     const dateA = new Date(a.date).getTime()
                     const dateB = new Date(b.date).getTime()
                     if (dateA !== dateB) return dateA - dateB
@@ -166,9 +213,11 @@ export default function PackagePage({ params }: { params: Promise<{ id: string, 
                 })
             }
 
-            // Sort Payments: Oldest at the top, newest at the bottom
+            // Sort Payments: Custom sortOrder first, then oldest at the top, newest at the bottom
             if (foundPkg.payments) {
                 foundPkg.payments.sort((a: any, b: any) => {
+                    const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+                    if (orderDiff !== 0) return orderDiff
                     const dateA = new Date(a.date).getTime()
                     const dateB = new Date(b.date).getTime()
                     if (dateA !== dateB) return dateA - dateB
@@ -656,48 +705,87 @@ export default function PackagePage({ params }: { params: Promise<{ id: string, 
 
                                 {/* Monthly Charges List */}
                                 {(pkg.monthlyCharges || []).length > 0 ? (
-                                    <div className="flex flex-col gap-1.5">
-                                        {(pkg.monthlyCharges || []).map((mc: any) => (
-                                            <SwipeableRow
-                                                key={mc.id}
-                                                id={`mc-${mc.id}`}
-                                                style={{
-                                                    boxShadow: '0 1px 3px rgba(0,0,0,0.04), 0 0 0 0.5px rgba(0,0,0,0.04)',
-                                                }}
-                                                rightActions={[
-                                                    {
-                                                        key: 'delete',
-                                                        label: 'Delete',
-                                                        icon: <Trash2 className="w-5 h-5 text-white" />,
-                                                        color: '#FF3B30',
-                                                        onClick: () => handleDeleteMonthlyCharge(mc.id, mc.description),
-                                                    },
-                                                ]}
-                                            >
-                                                <div className="px-3.5 py-2.5 flex items-center justify-between select-none">
-                                                    <div className="flex-1 min-w-0 pr-2.5">
-                                                        <h4 className="text-[15.5px] font-semibold text-gray-900 leading-tight truncate">{mc.description}</h4>
-                                                        <p className="text-[12px] text-ios-gray mt-0.5 leading-tight">Repeats on 1st of every month</p>
-                                                    </div>
-                                                    <div className="flex items-center gap-2.5 shrink-0">
-                                                        <span className="text-[15.5px] font-semibold text-gray-900 tabular-nums">
-                                                            ₹{Number(mc.amount).toLocaleString('en-IN')}<span className="text-[11px] text-ios-gray font-normal">/mo</span>
-                                                        </span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation()
-                                                                handleDeleteMonthlyCharge(mc.id, mc.description)
-                                                            }}
-                                                            className="p-1 text-ios-gray hover:text-ios-red active:opacity-60 transition-colors"
-                                                            title="Delete Monthly Charge"
-                                                        >
-                                                            <Trash2 className="w-4 h-4" />
-                                                        </button>
-                                                    </div>
+                                    <div className="space-y-1.5">
+                                        {(pkg.monthlyCharges || []).length > 1 && (
+                                            <div className="flex justify-between items-center px-3.5 text-[11px] font-semibold text-ios-gray uppercase tracking-wider select-none">
+                                                <div className="flex items-center gap-2">
+                                                    <span>MONTHLY CHARGES</span>
+                                                    <ReorderToggleButton
+                                                        isReordering={isReorderingMonthly}
+                                                        itemCount={(pkg.monthlyCharges || []).length}
+                                                        onToggle={async () => {
+                                                            if (isReorderingMonthly) await flushMonthlyOrder()
+                                                            setIsReorderingMonthly(!isReorderingMonthly)
+                                                        }}
+                                                    />
                                                 </div>
-                                            </SwipeableRow>
-                                        ))}
+                                            </div>
+                                        )}
+                                        <div className="flex flex-col gap-1.5">
+                                            {(pkg.monthlyCharges || []).map((mc: any, idx: number) => (
+                                                <ReorderableWrapper
+                                                    key={mc.id}
+                                                    isReordering={isReorderingMonthly}
+                                                    index={idx}
+                                                    dragIndex={monthlyDrag.dragIndex}
+                                                    dragOverIndex={monthlyDrag.dragOverIndex}
+                                                    onDragStart={monthlyDrag.handleDragStart}
+                                                    onDragOver={monthlyDrag.handleDragOver}
+                                                    onDrop={monthlyDrag.handleDrop}
+                                                    onDragEnd={monthlyDrag.handleDragEnd}
+                                                >
+                                                    <SwipeableRow
+                                                        id={`mc-${mc.id}`}
+                                                        disabled={isReorderingMonthly}
+                                                        style={{
+                                                            boxShadow: '0 1px 3px rgba(0,0,0,0.04), 0 0 0 0.5px rgba(0,0,0,0.04)',
+                                                        }}
+                                                        rightActions={[
+                                                            {
+                                                                key: 'delete',
+                                                                label: 'Delete',
+                                                                icon: <Trash2 className="w-5 h-5 text-white" />,
+                                                                color: '#FF3B30',
+                                                                onClick: () => handleDeleteMonthlyCharge(mc.id, mc.description),
+                                                            },
+                                                        ]}
+                                                    >
+                                                        <div className="px-3.5 py-2.5 flex items-center justify-between select-none">
+                                                            {isReorderingMonthly && <ReorderGrip />}
+                                                            <div className="flex-1 min-w-0 pr-2.5">
+                                                                <h4 className="text-[15.5px] font-semibold text-gray-900 leading-tight truncate">{mc.description}</h4>
+                                                                <p className="text-[12px] text-ios-gray mt-0.5 leading-tight">Repeats on 1st of every month</p>
+                                                            </div>
+                                                            {isReorderingMonthly ? (
+                                                                <ReorderRowActions
+                                                                    isFirst={idx === 0}
+                                                                    isLast={idx === (pkg.monthlyCharges || []).length - 1}
+                                                                    onMoveUp={() => handleMoveMonthly(idx, idx - 1)}
+                                                                    onMoveDown={() => handleMoveMonthly(idx, idx + 1)}
+                                                                />
+                                                            ) : (
+                                                                <div className="flex items-center gap-2.5 shrink-0">
+                                                                    <span className="text-[15.5px] font-semibold text-gray-900 tabular-nums">
+                                                                        ₹{Number(mc.amount).toLocaleString('en-IN')}<span className="text-[11px] text-ios-gray font-normal">/mo</span>
+                                                                    </span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation()
+                                                                            handleDeleteMonthlyCharge(mc.id, mc.description)
+                                                                        }}
+                                                                        className="p-1 text-ios-gray hover:text-ios-red active:opacity-60 transition-colors"
+                                                                        title="Delete Monthly Charge"
+                                                                    >
+                                                                        <Trash2 className="w-4 h-4" />
+                                                                    </button>
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </SwipeableRow>
+                                                </ReorderableWrapper>
+                                            ))}
+                                        </div>
                                     </div>
                                 ) : null}
                             </div>
@@ -771,18 +859,44 @@ export default function PackagePage({ params }: { params: Promise<{ id: string, 
                             ) : (
                                 <div>
                                     <div className="flex justify-between items-center px-3.5 pb-1 text-[11px] font-semibold text-ios-gray uppercase tracking-wider select-none">
-                                        <span>CHARGES</span>
+                                        <div className="flex items-center gap-2">
+                                            <span>CHARGES</span>
+                                            <ReorderToggleButton
+                                                isReordering={isReorderingCharges}
+                                                itemCount={(pkg.charges || []).length}
+                                                onToggle={async () => {
+                                                    if (isReorderingCharges) await flushChargeOrder()
+                                                    setIsReorderingCharges(!isReorderingCharges)
+                                                }}
+                                            />
+                                        </div>
                                         <span>AMOUNT</span>
                                     </div>
                                     <div className="flex flex-col gap-1.5">
-                                        {(pkg.charges || []).map((charge) => (
-                                            <ChargeItem
+                                        {(pkg.charges || []).map((charge, idx) => (
+                                            <ReorderableWrapper
                                                 key={charge.id}
-                                                charge={charge}
-                                                isHighlighted={highlightedItem?.type === 'charge' && highlightedItem?.id === charge.id}
-                                                onEdit={() => handleEditChargeClick(charge)}
-                                                onDelete={() => handleDeleteCharge(charge.id)}
-                                            />
+                                                isReordering={isReorderingCharges}
+                                                index={idx}
+                                                dragIndex={chargeDrag.dragIndex}
+                                                dragOverIndex={chargeDrag.dragOverIndex}
+                                                onDragStart={chargeDrag.handleDragStart}
+                                                onDragOver={chargeDrag.handleDragOver}
+                                                onDrop={chargeDrag.handleDrop}
+                                                onDragEnd={chargeDrag.handleDragEnd}
+                                            >
+                                                <ChargeItem
+                                                    charge={charge}
+                                                    isHighlighted={highlightedItem?.type === 'charge' && highlightedItem?.id === charge.id}
+                                                    isReordering={isReorderingCharges}
+                                                    isFirst={idx === 0}
+                                                    isLast={idx === (pkg.charges || []).length - 1}
+                                                    onMoveUp={() => handleMoveCharges(idx, idx - 1)}
+                                                    onMoveDown={() => handleMoveCharges(idx, idx + 1)}
+                                                    onEdit={() => handleEditChargeClick(charge)}
+                                                    onDelete={() => handleDeleteCharge(charge.id)}
+                                                />
+                                            </ReorderableWrapper>
                                         ))}
                                     </div>
                                 </div>
@@ -878,18 +992,44 @@ export default function PackagePage({ params }: { params: Promise<{ id: string, 
                             ) : (
                                 <div>
                                     <div className="flex justify-between items-center px-3.5 pb-1 text-[11px] font-semibold text-ios-gray uppercase tracking-wider select-none">
-                                        <span>PAYMENTS</span>
+                                        <div className="flex items-center gap-2">
+                                            <span>PAYMENTS</span>
+                                            <ReorderToggleButton
+                                                isReordering={isReorderingPayments}
+                                                itemCount={(pkg.payments || []).length}
+                                                onToggle={async () => {
+                                                    if (isReorderingPayments) await flushPaymentOrder()
+                                                    setIsReorderingPayments(!isReorderingPayments)
+                                                }}
+                                            />
+                                        </div>
                                         <span>RECEIVED</span>
                                     </div>
                                     <div className="flex flex-col gap-1.5">
-                                        {(pkg.payments || []).map((payment: any) => (
-                                            <PaymentItem
+                                        {(pkg.payments || []).map((payment: any, idx: number) => (
+                                            <ReorderableWrapper
                                                 key={payment.id}
-                                                payment={payment}
-                                                isHighlighted={highlightedItem?.type === 'payment' && highlightedItem?.id === payment.id}
-                                                onEdit={() => handleEditPaymentClick(payment)}
-                                                onDelete={() => handleDeletePayment(payment.id)}
-                                            />
+                                                isReordering={isReorderingPayments}
+                                                index={idx}
+                                                dragIndex={paymentDrag.dragIndex}
+                                                dragOverIndex={paymentDrag.dragOverIndex}
+                                                onDragStart={paymentDrag.handleDragStart}
+                                                onDragOver={paymentDrag.handleDragOver}
+                                                onDrop={paymentDrag.handleDrop}
+                                                onDragEnd={paymentDrag.handleDragEnd}
+                                            >
+                                                <PaymentItem
+                                                    payment={payment}
+                                                    isHighlighted={highlightedItem?.type === 'payment' && highlightedItem?.id === payment.id}
+                                                    isReordering={isReorderingPayments}
+                                                    isFirst={idx === 0}
+                                                    isLast={idx === (pkg.payments || []).length - 1}
+                                                    onMoveUp={() => handleMovePayments(idx, idx - 1)}
+                                                    onMoveDown={() => handleMovePayments(idx, idx + 1)}
+                                                    onEdit={() => handleEditPaymentClick(payment)}
+                                                    onDelete={() => handleDeletePayment(payment.id)}
+                                                />
+                                            </ReorderableWrapper>
                                         ))}
                                     </div>
                                 </div>
@@ -1092,11 +1232,21 @@ export default function PackagePage({ params }: { params: Promise<{ id: string, 
 function ChargeItem({
     charge,
     isHighlighted,
+    isReordering,
+    isFirst,
+    isLast,
+    onMoveUp,
+    onMoveDown,
     onEdit,
     onDelete,
 }: {
     charge: Transaction
     isHighlighted?: boolean
+    isReordering: boolean
+    isFirst: boolean
+    isLast: boolean
+    onMoveUp: () => void
+    onMoveDown: () => void
     onEdit: () => void
     onDelete: () => void
 }) {
@@ -1129,24 +1279,35 @@ function ChargeItem({
             id={`charge-${charge.id}`}
             leftActions={leftActions}
             rightActions={rightActions}
+            disabled={isReordering}
             style={{
                 boxShadow: isHighlighted ? '0 4px 14px rgba(245,158,11,0.35)' : '0 1px 3px rgba(0,0,0,0.04), 0 0 0 0.5px rgba(0,0,0,0.04)',
             }}
         >
             <div
                 id={`charge-${charge.id}`}
-                className={`select-none cursor-pointer transition-all duration-500 ${
+                className={`select-none transition-all duration-500 ${isReordering ? '' : 'cursor-pointer'} ${
                     isHighlighted ? 'bg-amber-100 ring-2 ring-amber-500' : 'bg-white'
                 }`}
             >
                 <div className="flex items-center justify-between px-3.5 py-2.5">
+                    {isReordering && <ReorderGrip />}
                     <div className="flex-1 min-w-0 pr-2.5">
                         <p className="text-[15.5px] font-semibold text-gray-900 leading-tight truncate">{charge.description}</p>
                         <p className="text-[12px] text-ios-gray mt-0.5 leading-tight">{new Date(charge.date).toLocaleDateString()}</p>
                     </div>
-                    <span className={`text-[15.5px] font-semibold tabular-nums shrink-0 ${isDiscount ? 'text-ios-red' : 'text-gray-900'}`}>
-                        {isDiscount ? '-' : ''}₹{Math.abs(Number(charge.amount)).toLocaleString('en-IN')}
-                    </span>
+                    {isReordering ? (
+                        <ReorderRowActions
+                            isFirst={isFirst}
+                            isLast={isLast}
+                            onMoveUp={onMoveUp}
+                            onMoveDown={onMoveDown}
+                        />
+                    ) : (
+                        <span className={`text-[15.5px] font-semibold tabular-nums shrink-0 ${isDiscount ? 'text-ios-red' : 'text-gray-900'}`}>
+                            {isDiscount ? '-' : ''}₹{Math.abs(Number(charge.amount)).toLocaleString('en-IN')}
+                        </span>
+                    )}
                 </div>
             </div>
         </SwipeableRow>
@@ -1156,11 +1317,21 @@ function ChargeItem({
 function PaymentItem({
     payment,
     isHighlighted,
+    isReordering,
+    isFirst,
+    isLast,
+    onMoveUp,
+    onMoveDown,
     onEdit,
     onDelete,
 }: {
     payment: Transaction
     isHighlighted?: boolean
+    isReordering: boolean
+    isFirst: boolean
+    isLast: boolean
+    onMoveUp: () => void
+    onMoveDown: () => void
     onEdit: () => void
     onDelete: () => void
 }) {
@@ -1191,22 +1362,33 @@ function PaymentItem({
             id={`payment-${payment.id}`}
             leftActions={leftActions}
             rightActions={rightActions}
+            disabled={isReordering}
             style={{
                 boxShadow: isHighlighted ? '0 4px 14px rgba(16,185,129,0.35)' : '0 1px 3px rgba(0,0,0,0.04), 0 0 0 0.5px rgba(0,0,0,0.04)',
             }}
         >
             <div
                 id={`payment-${payment.id}`}
-                className={`select-none cursor-pointer transition-all duration-500 ${
+                className={`select-none transition-all duration-500 ${isReordering ? '' : 'cursor-pointer'} ${
                     isHighlighted ? 'bg-emerald-100 ring-2 ring-emerald-500' : 'bg-white'
                 }`}
             >
                 <div className="flex items-center justify-between px-3.5 py-2.5">
+                    {isReordering && <ReorderGrip />}
                     <div className="flex-1 min-w-0 pr-2.5">
                         <p className="text-[15.5px] font-semibold text-gray-900 leading-tight truncate">{payment.description}</p>
                         <p className="text-[12px] text-ios-gray mt-0.5 leading-tight">{new Date(payment.date).toLocaleDateString()}</p>
                     </div>
-                    <span className="text-[15.5px] font-semibold text-ios-green tabular-nums shrink-0">+ ₹{Number(payment.amount).toLocaleString('en-IN')}</span>
+                    {isReordering ? (
+                        <ReorderRowActions
+                            isFirst={isFirst}
+                            isLast={isLast}
+                            onMoveUp={onMoveUp}
+                            onMoveDown={onMoveDown}
+                        />
+                    ) : (
+                        <span className="text-[15.5px] font-semibold text-ios-green tabular-nums shrink-0">+ ₹{Number(payment.amount).toLocaleString('en-IN')}</span>
+                    )}
                 </div>
             </div>
         </SwipeableRow>

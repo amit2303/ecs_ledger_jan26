@@ -51,6 +51,13 @@ export function SwipeableRow({
     const totalLeftWidth = leftActions.length * ACTION_WIDTH
     const totalRightWidth = rightActions.length * ACTION_WIDTH
 
+    const effectiveOffset = disabled ? 0 : offset
+    useEffect(() => {
+        if (disabled) {
+            currentOffset.current = 0
+        }
+    }, [disabled])
+
     // Close this row if another row starts swiping
     useEffect(() => {
         const handleCloseOthers = (e: Event) => {
@@ -233,7 +240,7 @@ export function SwipeableRow({
 
     // Mouse drag support for desktop browsers
     const onMouseDown = (e: React.MouseEvent) => {
-        if (e.button !== 0) return
+        if (disabled || e.button !== 0) return
         handleStart(e.clientX, e.clientY)
 
         const onMouseMove = (ev: MouseEvent) => {
@@ -283,9 +290,9 @@ export function SwipeableRow({
     }
 
     // Dynamic edge shadow when sliding to create seamless card layering
-    const edgeShadow = offset > 0
+    const edgeShadow = effectiveOffset > 0
         ? '-3px 0 10px rgba(0, 0, 0, 0.08)'
-        : offset < 0
+        : effectiveOffset < 0
         ? '3px 0 10px rgba(0, 0, 0, 0.08)'
         : 'none'
 
@@ -305,8 +312,8 @@ export function SwipeableRow({
                 <div 
                     className="flex h-full items-stretch"
                     style={{
-                        opacity: offset > 0 ? 1 : 0,
-                        pointerEvents: offset > 0 ? 'auto' : 'none',
+                        opacity: effectiveOffset > 0 ? 1 : 0,
+                        pointerEvents: effectiveOffset > 0 ? 'auto' : 'none',
                     }}
                 >
                     {leftActions.map((action) => (
@@ -335,8 +342,8 @@ export function SwipeableRow({
                 <div 
                     className="flex h-full items-stretch ml-auto"
                     style={{
-                        opacity: offset < 0 ? 1 : 0,
-                        pointerEvents: offset < 0 ? 'auto' : 'none',
+                        opacity: effectiveOffset < 0 ? 1 : 0,
+                        pointerEvents: effectiveOffset < 0 ? 'auto' : 'none',
                     }}
                 >
                     {rightActions.map((action) => (
@@ -370,7 +377,7 @@ export function SwipeableRow({
                 onClick={handleContentClick}
                 className="relative z-10 w-full bg-white"
                 style={{
-                    transform: `translate3d(${offset}px, 0, 0)`,
+                    transform: `translate3d(${effectiveOffset}px, 0, 0)`,
                     transition: isDragging
                         ? 'none'
                         : 'transform 0.32s cubic-bezier(0.16, 1, 0.3, 1)',

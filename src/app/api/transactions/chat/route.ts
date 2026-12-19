@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { parseTransactionMessage, isParseError, findBestCompanyMatch, stripPersonMention, extractMiscDescription, stripCompanyName, isPartOfCompanyName, stripEmployeeName, isPartOfEmployeeName } from '@/lib/transactionParser'
+import { getNextSortOrder } from '@/lib/reorder'
 
 export const dynamic = 'force-dynamic'
 
@@ -163,12 +164,14 @@ export async function POST(request: Request) {
 
             let salaryPaymentId: number | null = null
             if (matchedEmployeeId) {
+                const sortOrder = await getNextSortOrder('salaryPayment', { employeeId: matchedEmployeeId }, 'end')
                 const salaryPayment = await prisma.salaryPayment.create({
                     data: {
                         employeeId: matchedEmployeeId,
                         amount: parsed.amount,
                         description: cleanDesc || 'Salary Payment',
-                        date: targetDate
+                        date: targetDate,
+                        sortOrder
                     }
                 })
                 salaryPaymentId = salaryPayment.id
@@ -268,12 +271,14 @@ export async function POST(request: Request) {
                 targetPackage = matchedPkg
             } else {
                 // Create new package with this requested description
+                const pkgSortOrder = await getNextSortOrder('package', { companyId: matchedCompany.id }, 'start')
                 targetPackage = await prisma.package.create({
                     data: {
                         companyId: matchedCompany.id,
                         description: parsed.targetPackageQuery,
                         date: new Date(),
-                        hasUpdates: true
+                        hasUpdates: true,
+                        sortOrder: pkgSortOrder
                     }
                 })
             }
@@ -311,12 +316,14 @@ export async function POST(request: Request) {
             let quickPackage = companyPackages.find(p => p.description === 'Quick Entry')
 
             if (!quickPackage) {
+                const pkgSortOrder = await getNextSortOrder('package', { companyId: matchedCompany.id }, 'start')
                 quickPackage = await prisma.package.create({
                     data: {
                         companyId: matchedCompany.id,
                         description: 'Quick Entry',
                         date: new Date(),
-                        hasUpdates: true
+                        hasUpdates: true,
+                        sortOrder: pkgSortOrder
                     }
                 })
             }
@@ -339,24 +346,28 @@ export async function POST(request: Request) {
         let chargeId: number | null = null
 
         if (parsed.type === 'PAYMENT') {
+            const sortOrder = await getNextSortOrder('payment', { packageId: targetPackage.id }, 'end')
             const payment = await prisma.payment.create({
                 data: {
                     packageId: targetPackage.id,
                     date: targetDate,
                     description: entryDescToSave,
                     amount: parsed.amount,
-                    hasUpdates: true
+                    hasUpdates: true,
+                    sortOrder
                 }
             })
             paymentId = payment.id
         } else {
+            const sortOrder = await getNextSortOrder('charge', { packageId: targetPackage.id }, 'end')
             const charge = await prisma.charge.create({
                 data: {
                     packageId: targetPackage.id,
                     date: targetDate,
                     description: entryDescToSave,
                     amount: parsed.amount,
-                    hasUpdates: true
+                    hasUpdates: true,
+                    sortOrder
                 }
             })
             chargeId = charge.id

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { Prisma, CompanyType } from '@/generated/client'
+import { getNextSortOrder } from '@/lib/reorder'
 export const dynamic = 'force-dynamic'
 export async function GET(request: Request) {
     try {
@@ -49,8 +50,8 @@ export async function GET(request: Request) {
             query += ` AND c.name LIKE ?`
             params.push(`%${search}%`)
         }
-        // sort by OLDEST first so #1 is the first one you added
-        query += ` ORDER BY c.createdAt ASC`
+        // sort by custom sortOrder first, then oldest first so #1 is the first one you added
+        query += ` ORDER BY c.sortOrder ASC, c.createdAt ASC`
         const companiesRaw = await prisma.$queryRawUnsafe(query, ...params) as any[]
         // Format for frontend
         const result = companiesRaw.map(c => ({
@@ -81,6 +82,8 @@ export async function POST(request: Request) {
             ? (name.startsWith(`${diaryNumber.trim()}.`) || name.startsWith(`${diaryNumber.trim()} `) ? name : `${diaryNumber.trim()}.  ${name.trim()}`)
             : name
 
+        const sortOrder = await getNextSortOrder('company', { type: type as CompanyType }, 'end')
+
         const company = await prisma.company.create({
             data: {
                 name: finalName,
@@ -89,7 +92,8 @@ export async function POST(request: Request) {
                 ledgerLink,
                 director,
                 contact,
-                email
+                email,
+                sortOrder
             }
         })
         return NextResponse.json(company)

@@ -17,8 +17,8 @@ export async function GET(
         const employee = await prisma.employee.findUnique({
             where: { id: empId },
             include: {
-                salaryEntries: { orderBy: { month: 'asc' } },
-                salaryPayments: { orderBy: { date: 'asc' } },
+                salaryEntries: { orderBy: [{ sortOrder: 'asc' }, { month: 'asc' }, { id: 'asc' }] },
+                salaryPayments: { orderBy: [{ sortOrder: 'asc' }, { date: 'asc' }, { id: 'asc' }] },
             },
         })
 

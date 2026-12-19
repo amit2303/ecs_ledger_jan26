@@ -6,6 +6,14 @@ import { useRouter } from 'next/navigation'
 import { SwipeableRow, SwipeAction } from '@/components/SwipeableRow'
 import { ActionSheet } from '@/components/ActionSheet'
 import { ProtectedSection } from '@/components/ProtectedSection'
+import { swapListItems, useReorderPersistence } from '@/hooks/useReorder'
+import {
+    ReorderToggleButton,
+    ReorderRowActions,
+    ReorderGrip,
+    ReorderableWrapper,
+    useDragReorder,
+} from '@/components/ReorderControls'
 
 interface EmployeeSummary {
     id: number
@@ -37,6 +45,19 @@ export default function EmployeePaymentsPage() {
     // Action Sheet
     const [selectedEmployee, setSelectedEmployee] = useState<EmployeeSummary | null>(null)
     const [isSheetOpen, setIsSheetOpen] = useState(false)
+
+    // Reorder Employees State
+    const [isReordering, setIsReordering] = useState(false)
+    const { schedulePersist: persistEmployeeOrder, flush: flushEmployeeOrder } = useReorderPersistence('employee')
+
+    const handleMoveEmployees = (fromIndex: number, toIndex: number) => {
+        const updated = swapListItems(employees, fromIndex, toIndex)
+        if (updated === employees) return
+        setEmployees(updated)
+        persistEmployeeOrder(updated.map((e) => e.id))
+    }
+
+    const employeeDrag = useDragReorder(handleMoveEmployees)
 
     useEffect(() => {
         fetchEmployees()
@@ -166,7 +187,17 @@ export default function EmployeePaymentsPage() {
                 {/* List Header */}
                 <div className="px-4 pb-1">
                     <div className="flex justify-between items-center px-3.5 text-[11px] font-semibold text-ios-gray uppercase tracking-wider select-none">
-                        <span>NAME</span>
+                        <div className="flex items-center gap-2">
+                            <span>NAME</span>
+                            <ReorderToggleButton
+                                isReordering={isReordering}
+                                itemCount={employees.length}
+                                onToggle={async () => {
+                                    if (isReordering) await flushEmployeeOrder()
+                                    setIsReordering(!isReordering)
+                                }}
+                            />
+                        </div>
                         <span className="pr-5">BALANCE</span>
                     </div>
                 </div>
@@ -178,14 +209,30 @@ export default function EmployeePaymentsPage() {
                         </div>
                     ) : (
                         <div className="flex flex-col gap-1.5">
-                            {employees.map((emp) => (
-                                <EmployeeCard
+                            {employees.map((emp, idx) => (
+                                <ReorderableWrapper
                                     key={emp.id}
-                                    employee={emp}
-                                    onEdit={() => openEditModal(emp)}
-                                    onDelete={() => handleDeleteEmployee(emp)}
-                                    onClick={() => router.push(`/employee-payments/${emp.id}`)}
-                                />
+                                    isReordering={isReordering}
+                                    index={idx}
+                                    dragIndex={employeeDrag.dragIndex}
+                                    dragOverIndex={employeeDrag.dragOverIndex}
+                                    onDragStart={employeeDrag.handleDragStart}
+                                    onDragOver={employeeDrag.handleDragOver}
+                                    onDrop={employeeDrag.handleDrop}
+                                    onDragEnd={employeeDrag.handleDragEnd}
+                                >
+                                    <EmployeeCard
+                                        employee={emp}
+                                        isReordering={isReordering}
+                                        isFirst={idx === 0}
+                                        isLast={idx === employees.length - 1}
+                                        onMoveUp={() => handleMoveEmployees(idx, idx - 1)}
+                                        onMoveDown={() => handleMoveEmployees(idx, idx + 1)}
+                                        onEdit={() => openEditModal(emp)}
+                                        onDelete={() => handleDeleteEmployee(emp)}
+                                        onClick={() => router.push(`/employee-payments/${emp.id}`)}
+                                    />
+                                </ReorderableWrapper>
                             ))}
                         </div>
                     )}
@@ -334,11 +381,21 @@ export default function EmployeePaymentsPage() {
 
 function EmployeeCard({
     employee,
+    isReordering,
+    isFirst,
+    isLast,
+    onMoveUp,
+    onMoveDown,
     onEdit,
     onDelete,
     onClick,
 }: {
     employee: EmployeeSummary
+    isReordering: boolean
+    isFirst: boolean
+    isLast: boolean
+    onMoveUp: () => void
+    onMoveDown: () => void
     onEdit: () => void
     onDelete: () => void
     onClick: () => void
@@ -370,12 +427,14 @@ function EmployeeCard({
             id={`employee-${employee.id}`}
             leftActions={leftActions}
             rightActions={rightActions}
-            onClick={onClick}
+            disabled={isReordering}
+            onClick={isReordering ? undefined : onClick}
             style={{
                 boxShadow: '0 1px 3px rgba(0,0,0,0.04), 0 0 0 0.5px rgba(0,0,0,0.04)',
             }}
         >
-            <div className="flex items-center justify-between px-3.5 py-2.5 select-none cursor-pointer">
+            <div className={`flex items-center justify-between px-3.5 py-2.5 select-none ${isReordering ? '' : 'cursor-pointer'}`}>
+                {isReordering && <ReorderGrip />}
                 <div className="flex-1 pr-2.5 min-w-0">
                     <h3 className="text-[15.5px] font-semibold text-gray-900 leading-tight truncate">
                         {employee.name}
@@ -384,27 +443,36 @@ function EmployeeCard({
                         {employee.designation || 'No designation'} · ₹{employee.salary.toLocaleString('en-IN')}/mo
                     </p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                    <div className="text-right">
-                        <span className="text-[11.5px] text-ios-gray block leading-tight">
-                            ₹{employee.totalSalary.toLocaleString('en-IN')}
-                        </span>
-                        <span
-                            className={`text-[15.5px] font-semibold tabular-nums block leading-tight ${
-                                employee.balance > 0
-                                    ? 'text-ios-red'
-                                    : employee.balance < 0
-                                    ? 'text-ios-green'
-                                    : 'text-ios-blue'
-                            }`}
-                        >
-                            {employee.balance < 0
-                                ? `- ₹${Math.abs(employee.balance).toLocaleString('en-IN')}`
-                                : `₹${employee.balance.toLocaleString('en-IN')}`}
-                        </span>
+                {isReordering ? (
+                    <ReorderRowActions
+                        isFirst={isFirst}
+                        isLast={isLast}
+                        onMoveUp={onMoveUp}
+                        onMoveDown={onMoveDown}
+                    />
+                ) : (
+                    <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                            <span className="text-[11.5px] text-ios-gray block leading-tight">
+                                ₹{employee.totalSalary.toLocaleString('en-IN')}
+                            </span>
+                            <span
+                                className={`text-[15.5px] font-semibold tabular-nums block leading-tight ${
+                                    employee.balance > 0
+                                        ? 'text-ios-red'
+                                        : employee.balance < 0
+                                        ? 'text-ios-green'
+                                        : 'text-ios-blue'
+                                }`}
+                            >
+                                {employee.balance < 0
+                                    ? `- ₹${Math.abs(employee.balance).toLocaleString('en-IN')}`
+                                    : `₹${employee.balance.toLocaleString('en-IN')}`}
+                            </span>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-ios-gray3" />
                     </div>
-                    <ChevronRight className="w-4 h-4 text-ios-gray3" />
-                </div>
+                )}
             </div>
         </SwipeableRow>
     )

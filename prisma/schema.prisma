@@ -26,6 +26,7 @@ model Company {
   updatedAt DateTime @updatedAt
   hasUpdates Boolean @default(false)
   isOnHold   Boolean @default(false)
+  sortOrder  Int     @default(0)
   
   packages  Package[]
   documents Document[]
@@ -80,6 +81,7 @@ model Package {
   monthlyCharges MonthlyCharge[]
   createdAt      DateTime        @default(now())
   hasUpdates     Boolean         @default(false)
+  sortOrder      Int             @default(0)
 }
 
 model Charge {
@@ -91,6 +93,7 @@ model Charge {
   date            DateTime       @default(now())
   createdAt       DateTime       @default(now())
   hasUpdates      Boolean        @default(false)
+  sortOrder       Int            @default(0)
   monthlyChargeId Int?
   monthlyCharge   MonthlyCharge? @relation(fields: [monthlyChargeId], references: [id], onDelete: SetNull)
 }
@@ -107,6 +110,7 @@ model MonthlyCharge {
   lastGeneratedMonth String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+  sortOrder          Int       @default(0)
   charges            Charge[]
 }
 
@@ -119,6 +123,7 @@ model Payment {
   amount      Decimal
   createdAt   DateTime @default(now())
   hasUpdates  Boolean  @default(false)
+  sortOrder   Int      @default(0)
 }
 
 model TransactionMessage {
@@ -149,6 +154,7 @@ model Employee {
   address     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  sortOrder   Int      @default(0)
 
   salaryEntries  SalaryEntry[]
   salaryPayments SalaryPayment[]
@@ -162,6 +168,7 @@ model SalaryEntry {
   amount      Decimal
   description String?
   createdAt   DateTime @default(now())
+  sortOrder   Int      @default(0)
 }
 
 model SalaryPayment {
@@ -172,6 +179,7 @@ model SalaryPayment {
   description String?
   date        DateTime @default(now())
   createdAt   DateTime @default(now())
+  sortOrder   Int      @default(0)
 }
 
 model HistoricalMonthSummary {
@@ -187,4 +195,3 @@ model HistoricalMonthSummary {
   entryCount    Int      @default(0)
   createdAt     DateTime @default(now())
 }
-

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getNextSortOrder } from '@/lib/reorder'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,7 +11,7 @@ export async function GET() {
                 salaryEntries: true,
                 salaryPayments: true,
             },
-            orderBy: { createdAt: 'asc' },
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         })
 
         const result = employees.map((emp) => {
@@ -57,12 +58,15 @@ export async function POST(request: Request) {
             )
         }
 
+        const sortOrder = await getNextSortOrder('employee', {}, 'end')
+
         const employee = await prisma.employee.create({
             data: {
                 name: name.trim(),
                 salary: Number(salary),
                 designation: designation?.trim() || null,
                 address: address?.trim() || null,
+                sortOrder,
             },
         })
 

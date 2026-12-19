@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { processDueMonthlyCharges } from '@/lib/monthlyCharges'
+import { getNextSortOrder } from '@/lib/reorder'
 
 export async function GET(request: Request, props: { params: Promise<{ packageId: string }> }) {
     try {
@@ -13,7 +14,7 @@ export async function GET(request: Request, props: { params: Promise<{ packageId
 
         const monthlyCharges = await prisma.monthlyCharge.findMany({
             where: { packageId },
-            orderBy: [{ createdAt: 'asc' }]
+            orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }]
         })
 
         return NextResponse.json(monthlyCharges)
@@ -40,13 +41,16 @@ export async function POST(request: Request, props: { params: Promise<{ packageI
         // Default start date to the 1st of current month
         const start = startDate ? new Date(startDate) : new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1, 12, 0, 0))
 
+        const sortOrder = await getNextSortOrder('monthlyCharge', { packageId }, 'end')
+
         const monthlyCharge = await prisma.monthlyCharge.create({
             data: {
                 packageId,
                 description: description.trim(),
                 amount: Number(amount),
                 startDate: start,
-                isActive: true
+                isActive: true,
+                sortOrder
             }
         })
 

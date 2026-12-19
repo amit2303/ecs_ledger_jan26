@@ -173,8 +173,8 @@ export const exportCompanyFullReport = async (companyName: string, packages: Pac
             cell.border = { bottom: { style: 'thin' } };
         });
 
-        const charges = (pkg.charges || []).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-        const payments = (pkg.payments || []).sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+        const charges = [...(pkg.charges || [])];
+        const payments = [...(pkg.payments || [])];
 
         const maxRows = Math.max(charges.length, payments.length);
         let totalCharges = 0;

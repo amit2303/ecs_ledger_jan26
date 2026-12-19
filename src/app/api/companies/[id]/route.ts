@@ -16,11 +16,11 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
             where: { id },
             include: {
                 packages: {
-                    orderBy: { date: 'desc' },
+                    orderBy: [{ sortOrder: 'asc' }, { date: 'desc' }, { id: 'desc' }],
                     include: {
-                        payments: { orderBy: [{ date: 'asc' }, { id: 'asc' }] },
-                        charges: { orderBy: [{ date: 'asc' }, { id: 'asc' }] },
-                        monthlyCharges: { orderBy: { createdAt: 'asc' } }
+                        payments: { orderBy: [{ sortOrder: 'asc' }, { date: 'asc' }, { id: 'asc' }] },
+                        charges: { orderBy: [{ sortOrder: 'asc' }, { date: 'asc' }, { id: 'asc' }] },
+                        monthlyCharges: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] }
                     }
                 },
             },

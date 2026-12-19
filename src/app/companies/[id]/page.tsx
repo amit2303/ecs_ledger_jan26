@@ -7,6 +7,14 @@ import { useRouter } from 'next/navigation'
 import { ActionSheet } from '@/components/ActionSheet'
 import { exportToExcel, exportCompanyFullReport } from '@/utils/exportToExcel'
 import { SwipeableRow, SwipeAction } from '@/components/SwipeableRow'
+import { swapListItems, useReorderPersistence } from '@/hooks/useReorder'
+import {
+    ReorderToggleButton,
+    ReorderRowActions,
+    ReorderGrip,
+    ReorderableWrapper,
+    useDragReorder,
+} from '@/components/ReorderControls'
 
 
 interface Transaction {
@@ -65,6 +73,20 @@ export default function CompanyDetail({ params }: { params: Promise<{ id: string
 
     // Company Action Sheet
     const [showCompanyActions, setShowCompanyActions] = useState(false)
+
+    // Reorder Packages State
+    const [isReorderingPackages, setIsReorderingPackages] = useState(false)
+    const { schedulePersist: persistPackageOrder, flush: flushPackageOrder } = useReorderPersistence('package')
+
+    const handleMovePackages = (fromIndex: number, toIndex: number) => {
+        if (!company) return
+        const updated = swapListItems(company.packages, fromIndex, toIndex)
+        if (updated === company.packages) return
+        setCompany({ ...company, packages: updated })
+        persistPackageOrder(updated.map((p) => p.id))
+    }
+
+    const pkgDrag = useDragReorder(handleMovePackages)
 
     useEffect(() => {
         fetchData()
@@ -359,7 +381,19 @@ export default function CompanyDetail({ params }: { params: Promise<{ id: string
                 {/* List Header */}
                 <div className="px-4 pb-1">
                     <div className="flex justify-between items-center px-3.5 text-[11px] font-semibold text-ios-gray uppercase tracking-wider select-none">
-                        <span>PACKAGES</span>
+                        <div className="flex items-center gap-2">
+                            <span>PACKAGES</span>
+                            <ReorderToggleButton
+                                isReordering={isReorderingPackages}
+                                itemCount={company.packages.length}
+                                onToggle={async () => {
+                                    if (isReorderingPackages) {
+                                        await flushPackageOrder()
+                                    }
+                                    setIsReorderingPackages(!isReorderingPackages)
+                                }}
+                            />
+                        </div>
                         <span className="pr-5">DUE</span>
                     </div>
                 </div>
@@ -369,14 +403,30 @@ export default function CompanyDetail({ params }: { params: Promise<{ id: string
                         <div className="ios-card p-6 text-center text-ios-gray text-[14px] rounded-xl">No packages added.</div>
                     ) : (
                         <div className="flex flex-col gap-1.5">
-                            {company.packages.map((pkg: any) => (
-                                <PackageItem
+                            {company.packages.map((pkg: any, idx: number) => (
+                                <ReorderableWrapper
                                     key={pkg.id}
-                                    pkg={pkg}
-                                    companyId={company.id}
-                                    onEdit={() => handleEditPackage(pkg)}
-                                    onDelete={() => handleDeletePackage(pkg)}
-                                />
+                                    isReordering={isReorderingPackages}
+                                    index={idx}
+                                    dragIndex={pkgDrag.dragIndex}
+                                    dragOverIndex={pkgDrag.dragOverIndex}
+                                    onDragStart={pkgDrag.handleDragStart}
+                                    onDragOver={pkgDrag.handleDragOver}
+                                    onDrop={pkgDrag.handleDrop}
+                                    onDragEnd={pkgDrag.handleDragEnd}
+                                >
+                                    <PackageItem
+                                        pkg={pkg}
+                                        companyId={company.id}
+                                        isReordering={isReorderingPackages}
+                                        isFirst={idx === 0}
+                                        isLast={idx === company.packages.length - 1}
+                                        onMoveUp={() => handleMovePackages(idx, idx - 1)}
+                                        onMoveDown={() => handleMovePackages(idx, idx + 1)}
+                                        onEdit={() => handleEditPackage(pkg)}
+                                        onDelete={() => handleDeletePackage(pkg)}
+                                    />
+                                </ReorderableWrapper>
                             ))}
                         </div>
                     )}
@@ -531,11 +581,21 @@ export default function CompanyDetail({ params }: { params: Promise<{ id: string
 function PackageItem({
     pkg,
     companyId,
+    isReordering,
+    isFirst,
+    isLast,
+    onMoveUp,
+    onMoveDown,
     onEdit,
     onDelete,
 }: {
     pkg: any
     companyId: number
+    isReordering: boolean
+    isFirst: boolean
+    isLast: boolean
+    onMoveUp: () => void
+    onMoveDown: () => void
     onEdit: () => void
     onDelete: () => void
 }) {
@@ -571,25 +631,36 @@ function PackageItem({
             id={`package-${pkg.id}`}
             leftActions={leftActions}
             rightActions={rightActions}
-            onClick={() => router.push(`/companies/${companyId}/packages/${pkg.id}`)}
+            disabled={isReordering}
+            onClick={isReordering ? undefined : () => router.push(`/companies/${companyId}/packages/${pkg.id}`)}
             style={{
                 boxShadow: '0 1px 3px rgba(0,0,0,0.04), 0 0 0 0.5px rgba(0,0,0,0.04)',
             }}
         >
-            <div className="flex items-center justify-between px-3.5 py-2.5 select-none cursor-pointer">
+            <div className={`flex items-center justify-between px-3.5 py-2.5 select-none ${isReordering ? '' : 'cursor-pointer'}`}>
+                {isReordering && <ReorderGrip />}
                 <div className="flex-1 pr-2.5 min-w-0">
                     <h3 className="text-[15.5px] font-semibold text-gray-900 leading-tight truncate">{pkg.description}</h3>
                     <p className="text-[12px] text-ios-gray mt-0.5 leading-tight">{new Date(pkg.date).toLocaleDateString()}</p>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                    <div className="text-right">
-                        <span className="text-[11.5px] text-ios-gray block leading-tight">₹{pkgAmount.toLocaleString('en-IN')}</span>
-                        <span className={`text-[15.5px] font-semibold tabular-nums block leading-tight ${pkgBalance > 0 ? 'text-ios-red' : pkgBalance < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
-                            {pkgBalance < 0 ? `- ₹${Math.abs(pkgBalance).toLocaleString('en-IN')}` : `₹${pkgBalance.toLocaleString('en-IN')}`}
-                        </span>
+                {isReordering ? (
+                    <ReorderRowActions
+                        isFirst={isFirst}
+                        isLast={isLast}
+                        onMoveUp={onMoveUp}
+                        onMoveDown={onMoveDown}
+                    />
+                ) : (
+                    <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                            <span className="text-[11.5px] text-ios-gray block leading-tight">₹{pkgAmount.toLocaleString('en-IN')}</span>
+                            <span className={`text-[15.5px] font-semibold tabular-nums block leading-tight ${pkgBalance > 0 ? 'text-ios-red' : pkgBalance < 0 ? 'text-ios-green' : 'text-ios-blue'}`}>
+                                {pkgBalance < 0 ? `- ₹${Math.abs(pkgBalance).toLocaleString('en-IN')}` : `₹${pkgBalance.toLocaleString('en-IN')}`}
+                            </span>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-ios-gray3" />
                     </div>
-                    <ChevronRight className="w-4 h-4 text-ios-gray3" />
-                </div>
+                )}
             </div>
         </SwipeableRow>
     )

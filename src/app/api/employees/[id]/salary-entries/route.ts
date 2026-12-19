@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { getNextSortOrder } from '@/lib/reorder'
 
 export async function POST(
     request: Request,
@@ -22,12 +23,15 @@ export async function POST(
             )
         }
 
+        const sortOrder = await getNextSortOrder('salaryEntry', { employeeId: empId }, 'end')
+
         const entry = await prisma.salaryEntry.create({
             data: {
                 employeeId: empId,
                 month,
                 amount: Number(amount),
                 description: description?.trim() || null,
+                sortOrder,
             },
         })
 
